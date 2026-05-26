@@ -1,0 +1,17 @@
+{
+  "nodes": [
+    {
+      "id": "node-real-1",
+      "name": "guangzhou-hy2-1",
+      "host": "163.192.29.116",
+      "port": 22,
+      "username": "ubuntu",
+      "password": "546736",
+      "syncMode": "netdev",
+      "assignedUserName": "user001",
+      "interfaces": ["enp0s6", "enp1s0"],
+      "description": "Hy2 node bound to two server interfaces; traffic is assigned to user001.",
+      "createdAt": "2026-05-25T12:00:00.000Z"
+    }
+  ]
+}
