@@ -11,10 +11,14 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.example
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
 server/logs/
+server/data/*.local.json
 
 # Editor directories and files
 .vscode/*

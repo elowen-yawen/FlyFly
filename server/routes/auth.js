@@ -1,12 +1,12 @@
 import express from 'express'
 import { signJwt } from '../services/jwtService.js'
-import { verifyPassword } from '../services/passwordService.js'
-import { findUserByUsername, toPublicUser } from '../services/userRepository.js'
+import { hashPassword, needsPasswordRehash, verifyPassword } from '../services/passwordService.js'
+import { findUserByUsername, toPublicUser, updatePasswordHash } from '../services/userRepository.js'
 import { writeAudit } from '../utils/auditLogger.js'
 
 const router = express.Router()
 
-router.post('/auth/login', (req, res) => {
+router.post('/auth/login', async (req, res) => {
   try {
     const username = String(req.body?.username || '').trim()
     const password = String(req.body?.password || '')
@@ -18,14 +18,18 @@ router.post('/auth/login', (req, res) => {
       })
     }
 
-    // Login checks local SQLite only. It does not connect to remote Hy2 nodes.
-    const user = findUserByUsername(username)
+    // Login checks PostgreSQL only. It does not connect to remote Hy2 nodes.
+    const user = await findUserByUsername(username)
     if (!user || !verifyPassword(password, user.password_hash)) {
       writeAudit('auth_login_failed', { username })
       return res.status(401).json({
         success: false,
         message: 'invalid username or password'
       })
+    }
+
+    if (needsPasswordRehash(user.password_hash)) {
+      await updatePasswordHash(user.id, hashPassword(password))
     }
 
     // Keep only identity fields in the JWT. Later APIs re-load the user by sub.

@@ -1,109 +1,50 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-import { DatabaseSync } from 'node:sqlite'
-import { hashPassword } from '../services/passwordService.js'
-import { writeAudit } from '../utils/auditLogger.js'
+import 'dotenv/config'
+import pg from 'pg'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const dataDir = path.join(__dirname, '../data')
-const dbPath = process.env.SQLITE_PATH || path.join(dataDir, 'flybird.sqlite')
+const { Pool } = pg
 
-fs.mkdirSync(dataDir, { recursive: true })
+const connectionString = process.env.DATABASE_URL || 'postgresql://oversee:oversee@localhost:5432/oversee'
+const pool = new Pool({
+  connectionString,
+  max: Number(process.env.DB_POOL_MAX || 10),
+  idleTimeoutMillis: Number(process.env.DB_IDLE_TIMEOUT_MS || 30000),
+  connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS || 5000),
+  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined
+})
 
-const db = new DatabaseSync(dbPath)
+pool.on('error', error => {
+  console.error('Unexpected PostgreSQL pool error:', error.message)
+})
 
-// WAL 模式适合 API 读多写少的场景，读写互相阻塞更少。
-db.exec('PRAGMA journal_mode = WAL')
-db.exec('PRAGMA foreign_keys = ON')
-
-db.exec(`
-  -- Platform users. hy2_user_name maps a login account to traffic ownership.
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    hy2_user_name TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-
-  -- Traffic rows copied from remote nodes. Frontend reports only read this table.
-  CREATE TABLE IF NOT EXISTS traffic_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    node_id TEXT NOT NULL,
-    user_name TEXT NOT NULL,
-    traffic_usage INTEGER NOT NULL,
-    timestamp TEXT NOT NULL,
-    source_key TEXT UNIQUE,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
-  CREATE INDEX IF NOT EXISTS idx_traffic_user_time ON traffic_logs(user_name, timestamp);
-  CREATE INDEX IF NOT EXISTS idx_traffic_node_time ON traffic_logs(node_id, timestamp);
-
-  -- Sync state such as last network counters, used to avoid double counting.
-  CREATE TABLE IF NOT EXISTS sync_state (
-    node_id TEXT NOT NULL,
-    state_key TEXT NOT NULL,
-    state_value TEXT NOT NULL,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (node_id, state_key)
-  );
-`)
-
-function tableCount(tableName) {
-  return db.prepare(`SELECT COUNT(*) AS count FROM ${tableName}`).get().count
+export function query(text, values = []) {
+  return pool.query(text, values)
 }
 
-function seedUsersFromJson() {
-  if (tableCount('users') > 0) {
-    return
-  }
-
-  const usersJsonPath = path.join(dataDir, 'users.json')
-  const insert = db.prepare(`
-    INSERT INTO users (username, password_hash, hy2_user_name)
-    VALUES (?, ?, ?)
-  `)
-
+export async function withTransaction(callback) {
+  const client = await pool.connect()
   try {
-    // Import existing JSON users once, so old local accounts still work.
-    if (fs.existsSync(usersJsonPath)) {
-      const parsed = JSON.parse(fs.readFileSync(usersJsonPath, 'utf8'))
-      const users = Array.isArray(parsed.users) ? parsed.users : []
-
-      for (const user of users) {
-        if (!user.username || !user.password) {
-          continue
-        }
-
-        insert.run(
-          String(user.username),
-          hashPassword(String(user.password)),
-          String(user.hy2UserName || user.hy2_user_name || user.username)
-        )
-      }
-    }
-
-    if (tableCount('users') === 0) {
-      insert.run(
-        'admin',
-        hashPassword(process.env.DEFAULT_ADMIN_PASSWORD || 'admin123456'),
-        process.env.DEFAULT_HY2_USER || 'admin'
-      )
-      writeAudit('default_admin_seeded', {
-        username: 'admin',
-        hy2UserName: process.env.DEFAULT_HY2_USER || 'admin'
-      })
-    }
+    await client.query('BEGIN')
+    const result = await callback(client)
+    await client.query('COMMIT')
+    return result
   } catch (error) {
-    writeAudit('seed_users_failed', { error: error.message })
+    await client.query('ROLLBACK')
     throw error
+  } finally {
+    client.release()
   }
 }
 
-seedUsersFromJson()
+export async function checkDatabase() {
+  const result = await query('SELECT current_database() AS name, NOW() AS time')
+  return result.rows[0]
+}
 
-export { db, dbPath }
+export function closeDatabase() {
+  return pool.end()
+}
+
+export const databaseInfo = {
+  engine: 'postgresql',
+  host: new URL(connectionString).hostname
+}

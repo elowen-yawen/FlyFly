@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url'
 import { writeAudit } from '../utils/auditLogger.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const nodesPath = path.join(__dirname, '../data/real_nodes.json')
+const nodesPath = process.env.NODE_CONFIG_PATH || path.join(__dirname, '../data/real_nodes.local.json')
 
 export function loadRemoteNodes() {
   try {

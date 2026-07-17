@@ -5,7 +5,7 @@ import { writeAudit } from '../utils/auditLogger.js'
 
 const router = express.Router()
 
-router.get('/user/traffic', authMiddleware, (req, res) => {
+router.get('/user/traffic', authMiddleware, async (req, res) => {
   try {
     const month = req.query.month ? String(req.query.month) : undefined
     if (month && !/^\d{4}-\d{2}$/.test(month)) {
@@ -15,8 +15,8 @@ router.get('/user/traffic', authMiddleware, (req, res) => {
       })
     }
 
-    // hy2UserName maps the platform account to traffic rows in SQLite.
-    const report = getTrafficReport(req.user.hy2UserName, { month })
+    // hy2UserName maps the platform account to its PostgreSQL traffic rows.
+    const report = await getTrafficReport(req.user.hy2UserName, { month })
 
     return res.json({
       success: true,

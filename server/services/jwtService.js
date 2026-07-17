@@ -1,7 +1,8 @@
 import crypto from 'crypto'
+import { config } from '../config.js'
 
-const secret = process.env.JWT_SECRET || 'dev-only-change-this-secret'
-const defaultTtlSeconds = Number(process.env.JWT_TTL_SECONDS || 60 * 60 * 12)
+const secret = config.jwtSecret
+const defaultTtlSeconds = config.jwtTtlSeconds
 
 // Small HS256 JWT helper without extra dependencies. Set JWT_SECRET in production.
 function base64url(input) {

@@ -1,18 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import Login from '@/views/Login.vue'
-import Register from '@/views/Register.vue'
-import Dashboard from '@/views/Dashboard.vue'
-import Payment from '@/views/Payment.vue'
-import Plans from '@/views/Plans.vue'
 import { readSession } from '@/services/session'
 
 const routes = [
   { path: '/', redirect: '/login' },
-  { path: '/login', component: Login },
-  { path: '/register', component: Register },
-  { path: '/dashboard', component: Dashboard },
-  { path: '/payment', component: Payment },
-  { path: '/plans', component: Plans }
+  { path: '/login', component: () => import('@/views/Login.vue') },
+  { path: '/register', component: () => import('@/views/Register.vue') },
+  { path: '/dashboard', component: () => import('@/views/Dashboard.vue') },
+  { path: '/payment', component: () => import('@/views/Payment.vue') },
+  { path: '/plans', component: () => import('@/views/Plans.vue') }
 ]
 
 const router = createRouter({

@@ -22,9 +22,9 @@ import { Client } from 'ssh2'  // SSH2 库用于远程服务器连接
 // 导入依赖模块
 import { parseAccessLogLine } from './accessLogAnalyzer.js'  // 日志解析器
 import { insertTrafficLog } from './trafficRepository.js'    // 流量数据存储
+import { getSyncState, setSyncState } from './syncStateRepository.js'
 import { loadRemoteNodes } from './nodeConfigService.js'     // 节点配置加载
 import { writeAudit } from '../utils/auditLogger.js'         // 审计日志
-import { db } from '../db/database.js'                       // 数据库连接
 
 // 默认配置
 const defaultLogPath = '/var/log/hysteria/access.log'   // 默认日志路径
@@ -147,27 +147,6 @@ function sourceKey(nodeId, line) {
 }
 
 /**
- * SQL 查询语句：获取同步状态
- */
-const getSyncStateStmt = db.prepare(`
-  SELECT state_value
-  FROM sync_state
-  WHERE node_id = ? AND state_key = ?
-`)
-
-/**
- * SQL 更新语句：保存同步状态
- * 使用 INSERT OR REPLACE 模式确保唯一性
- */
-const setSyncStateStmt = db.prepare(`
-  INSERT INTO sync_state (node_id, state_key, state_value, updated_at)
-  VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-  ON CONFLICT(node_id, state_key) DO UPDATE SET
-    state_value = excluded.state_value,
-    updated_at = CURRENT_TIMESTAMP
-`)
-
-/**
  * 解析 /proc/net/dev 文件内容
  * 提取每个网卡的接收(rx)和发送(tx)字节数
  */
@@ -254,7 +233,7 @@ class SyncService {
         matched += 1
         
         // 插入数据库（自动去重）
-        const result = insertTrafficLog({
+        const result = await insertTrafficLog({
           nodeId: node.id || node.host,
           userName: entry.user,
           trafficUsage: entry.bytes,
@@ -331,13 +310,13 @@ class SyncService {
       )
 
       // 获取上次同步的计数器值
-      const previousRaw = getSyncStateStmt.get(nodeId, 'netdevCounters')?.state_value
+      const previous = await getSyncState(nodeId, 'netdevCounters')
       
       // 保存当前计数器作为下次对比的基准
-      setSyncStateStmt.run(nodeId, 'netdevCounters', JSON.stringify(filtered))
+      await setSyncState(nodeId, 'netdevCounters', filtered)
 
       // 首次同步：只保存基线，不插入数据
-      if (!previousRaw) {
+      if (!previous) {
         writeAudit('sync_node_netdev_baseline_saved', {
           nodeId,
           host: node.host,
@@ -354,7 +333,6 @@ class SyncService {
       }
 
       // 计算增量：当前值 - 上次值
-      const previous = JSON.parse(previousRaw)
       let delta = 0
 
       for (const [name, counter] of Object.entries(filtered)) {
@@ -381,7 +359,7 @@ class SyncService {
 
       // 插入流量记录
       const timestamp = new Date().toISOString()
-      const result = insertTrafficLog({
+      const result = await insertTrafficLog({
         nodeId,
         userName,
         trafficUsage: delta,

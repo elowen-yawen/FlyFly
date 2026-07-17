@@ -1,7 +1,7 @@
 import { verifyJwt } from '../services/jwtService.js'
 import { findUserById, toPublicUser } from '../services/userRepository.js'
 
-export default function authMiddleware(req, res, next) {
+export default async function authMiddleware(req, res, next) {
   try {
     const authHeader = req.headers.authorization || ''
 
@@ -13,7 +13,7 @@ export default function authMiddleware(req, res, next) {
     }
 
     const payload = verifyJwt(authHeader.slice('Bearer '.length))
-    const user = findUserById(payload.sub)
+    const user = await findUserById(payload.sub)
 
     if (!user) {
       return res.status(401).json({

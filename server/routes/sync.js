@@ -1,10 +1,11 @@
 import express from 'express'
 import syncService from '../services/syncService.js'
 import { writeAudit } from '../utils/auditLogger.js'
+import authMiddleware from '../middleware/authMiddleware.js'
 
 const router = express.Router()
 
-router.post('/sync/run', async (req, res) => {
+router.post('/sync/run', authMiddleware, async (req, res) => {
   try {
     const result = await syncService.syncAll()
     return res.json({

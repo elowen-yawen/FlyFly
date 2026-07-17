@@ -1,189 +1,96 @@
-# HY2 流量监测系统
+# Oversee Platform
 
-一个基于 Vue 3 + Express + SQLite 的 Hysteria 2 流量监测平台，支持实时从远程 HY2 服务器获取流量数据。
+面向 Hysteria 2 节点的流量监测平台。前端采用 Vue 3 + Vite，API 采用 Express 5，持久化层已升级为 PostgreSQL，并提供版本化迁移、容器化开发环境、健康检查与自动化测试。
 
-## 🎯 功能特性
+## 技术栈
 
-- ✅ **用户认证系统** - 安全的用户名密码登录，JWT 令牌认证
-- ✅ **流量数据可视化** - 实时展示每日/每月流量使用情况
-- ✅ **SSH 数据同步** - 自动从远程 HY2 服务器同步流量数据
-- ✅ **套餐管理** - 按月订阅和按流量购买两种套餐模式
-- ✅ **数据隔离** - 用户只能查看自己的流量数据
-- ✅ **审计日志** - 记录系统操作和异常情况
+- Vue 3、Vue Router、Element Plus、Vite
+- Node.js 22+、Express 5、PostgreSQL、`pg` 连接池
+- SSH2 节点采集、JWT 认证、Helmet、安全限流
+- Docker Compose、本地环境变量、Node Test Runner
 
-## 🛠️ 技术栈
+## 快速开始
 
-### 前端
-- **Vue 3** - 渐进式 JavaScript 框架
-- **Vite** - 下一代前端构建工具
-- **Element Plus** - Vue 3 组件库
-- **Chart.js** - 图表可视化库
-
-### 后端
-- **Express.js** - Node.js Web 框架
-- **SQLite** - 轻量级关系型数据库
-- **ssh2** - SSH 远程连接库
-- **JWT** - JSON Web Token 认证
-
-## 📁 项目结构
-
-```
-flybird/
-├── src/                    # 前端源码
-│   ├── components/         # 公共组件
-│   ├── services/           # API 服务
-│   ├── views/              # 页面视图
-│   │   ├── Login.vue       # 登录页
-│   │   ├── Register.vue    # 注册页
-│   │   ├── Dashboard.vue   # 数据仪表盘
-│   │   └── Plans.vue       # 套餐选择页
-│   ├── App.vue             # 主应用组件
-│   ├── main.js             # 入口文件
-│   └── router/index.js     # 路由配置
-├── server/                 # 后端源码
-│   ├── controllers/        # 控制器
-│   ├── db/                 # 数据库配置
-│   ├── middleware/         # 中间件
-│   ├── routes/             # API 路由
-│   ├── services/           # 业务服务
-│   │   ├── syncService.js  # SSH 同步服务
-│   │   └── trafficRepository.js  # 流量数据存储
-│   ├── data/               # 数据文件
-│   └── utils/              # 工具函数
-├── server.js               # 后端入口文件
-├── vite.config.js          # Vite 配置
-└── package.json            # 项目依赖
-```
-
-## 🚀 快速开始
-
-### 环境要求
-
-- Node.js >= 18.x
-- npm >= 9.x
-
-### 安装依赖
+要求 Node.js >= 22.12、npm 和 Docker（也可连接现有 PostgreSQL）。
 
 ```bash
+cp .env.example .env
+cp server/data/real_nodes.example.json server/data/real_nodes.local.json
+docker compose up -d postgres
 npm install
+npm run server
 ```
 
-### 启动开发服务器
-
-**方式一：同时启动前端和后端**
+另开终端启动前端：
 
 ```bash
-# 终端1: 启动后端服务 (端口 3101)
-node server/app.js
-
-# 终端2: 启动前端服务 (端口 5173)
 npm run dev
 ```
 
-**方式二：使用 npm 脚本**
+- 前端：http://localhost:5173
+- API：http://localhost:3101
+- 存活检查：`GET /api/health/live`
+- 就绪检查：`GET /api/health/ready`
 
-```bash
-# 安装 nodemon 用于自动重启
-npm install -g nodemon
+首次启动会自动执行 `server/db/migrations` 下尚未应用的迁移。只有显式设置 `DEFAULT_ADMIN_PASSWORD` 时才会创建默认管理员，避免生产环境出现固定弱口令。
 
-# 启动后端（自动重启）
-nodemon server/app.js
+## 配置
 
-# 启动前端
-npm run dev
-```
+复制 `.env.example` 后按环境修改：
 
-### 访问地址
+| 变量 | 说明 |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL 连接串 |
+| `DB_SSL` | 托管数据库要求 TLS 时设为 `true` |
+| `JWT_SECRET` | 生产环境必填，建议使用至少 32 字节随机值 |
+| `CORS_ORIGINS` | 允许的前端来源，多个值以逗号分隔 |
+| `SYNC_ENABLED` | 是否启动后台定时采集 |
+| `NODE_CONFIG_PATH` | 可选的节点配置文件路径 |
 
-- **前端页面**: http://localhost:5173/
-- **后端 API**: http://localhost:3101/
-
-## 🔧 配置说明
-
-### 节点配置
-
-编辑 `server/data/real_nodes.json` 配置远程 HY2 服务器：
+节点配置默认读取 `server/data/real_nodes.local.json`，该文件已被 Git 忽略。不要直接保存密码，使用 `passwordEnv` 指向环境变量：
 
 ```json
 {
-  "nodes": [
-    {
-      "id": "node-real-1",
-      "name": "广州服务器",
-      "host": "163.192.29.116",
-      "port": 22,
-      "username": "ubuntu",
-      "password": "your_password",
-      "syncMode": "netdev",
-      "assignedUserName": "user001",
-      "syncEnabled": true
-    }
-  ]
+  "nodes": [{
+    "id": "node-1",
+    "host": "203.0.113.10",
+    "username": "ubuntu",
+    "passwordEnv": "HY2_NODE_1_PASSWORD",
+    "syncMode": "netdev",
+    "assignedUserName": "user001"
+  }]
 }
 ```
 
-### 环境变量
+## 从 SQLite 迁移
 
-| 变量名 | 说明 | 默认值 |
-|--------|------|--------|
-| `PORT` | 后端服务端口 | 3101 |
-| `SYNC_ENABLED` | 是否启用自动同步 | true |
-| `SYNC_INTERVAL_MS` | 同步间隔（毫秒） | 300000 (5分钟) |
+先备份原数据库，启动 PostgreSQL 并配置 `DATABASE_URL`，然后执行：
 
-## 🔐 默认测试账号
-
-| 用户名 | 密码 | 角色 |
-|--------|------|------|
-| `admin` | `admin123456` | 管理员 |
-| `user001` | `password123` | 普通用户 |
-
-## 🌐 API 接口
-
-### 认证接口
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/api/auth/login` | 用户登录 |
-
-### 流量数据接口
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | `/api/user/traffic` | 获取用户流量数据 |
-
-### 同步接口
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/api/sync/run` | 手动触发同步 |
-
-### 套餐接口
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | `/api/plans` | 获取套餐列表 |
-
-## 📊 数据同步流程
-
-```
-┌─────────────────┐     SSH连接      ┌─────────────────┐
-│   HY2 Server    │ ────────────────>│   后端服务器     │
-│ 163.192.29.116  │  获取流量数据    │   localhost:3101 │
-└─────────────────┘                  └─────────┬───────┘
-                                               │
-                                               ▼
-                                     ┌─────────────────┐
-                                     │   SQLite数据库  │
-                                     │ traffic_logs    │
-                                     └─────────┬───────┘
-                                               │
-                                               ▼
-                                     ┌─────────────────┐
-                                     │    前端页面     │
-                                     │ localhost:5173  │
-                                     └─────────────────┘
+```bash
+SQLITE_PATH=server/data/flybird.sqlite npm run db:import:sqlite
 ```
 
----
+导入脚本会迁移用户、流量记录和同步状态，并保留现有密码散列。重复数据通过唯一键跳过。完成后请核对 PostgreSQL 数据量，再决定是否归档 SQLite 文件。
 
-**注意**: 本项目仅供学习和测试使用
+## 常用命令
+
+```bash
+npm run dev          # Vite 前端开发服务
+npm run dev:server   # 带文件监听的 API 服务
+npm run db:migrate   # 手动运行 PostgreSQL 迁移
+npm test             # 单元测试
+npm run check        # 测试 + 生产构建
+```
+
+## API
+
+| 方法 | 路径 | 认证 | 说明 |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/login` | 否 | 登录并获取 JWT |
+| `GET` | `/api/user/traffic` | Bearer JWT | 获取当前用户流量 |
+| `POST` | `/api/sync/run` | Bearer JWT | 手动触发节点同步 |
+| `GET` | `/api/plans` | 否 | 套餐列表 |
+| `GET` | `/api/health/live` | 否 | 进程存活状态 |
+| `GET` | `/api/health/ready` | 否 | PostgreSQL 就绪状态 |
+
+生产部署时应由反向代理终止 HTTPS，并将 `NODE_ENV=production`、强随机 `JWT_SECRET`、受限的 `CORS_ORIGINS` 和数据库凭据注入运行环境。
